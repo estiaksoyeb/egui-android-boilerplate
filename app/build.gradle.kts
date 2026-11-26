@@ -51,3 +51,11 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
+
+// Nothing in this app is written in Kotlin — the only app code is one Java
+// class. AGP still pulls `kotlin-stdlib` onto the runtime classpath, which
+// ships ~460 unused classes (~2.4 MB of dex) in every APK. Excluding it
+// shrinks the dex and removes work from install-time verification.
+configurations.configureEach {
+    exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib")
+}

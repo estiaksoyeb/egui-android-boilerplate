@@ -170,6 +170,24 @@ IME's own start-up; the app can only keep pace with it.
 
 ---
 
+## Releasing notes
+
+Nothing in this project is Kotlin, but AGP still puts `kotlin-stdlib` on the
+runtime classpath. Left alone it adds ~460 unused classes (~2.4 MB of dex) to
+every APK. `app/build.gradle.kts` excludes it:
+
+```kotlin
+configurations.configureEach {
+    exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib")
+}
+```
+
+Measured effect on a debug APK: dex 2,427 KB → 116 KB, APK 7.79 MB → 7.43 MB,
+cold start ~484 ms → ~360 ms. If you later add a Kotlin dependency, take this
+exclusion out (or scope it), or its transitive stdlib will be missing.
+
+---
+
 ## Known limitations
 
 - **Status bar inset** — `winit` does not expose Android window insets yet, so
