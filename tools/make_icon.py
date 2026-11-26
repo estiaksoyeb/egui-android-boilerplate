@@ -33,6 +33,7 @@ TEAL = (0x23, 0xC4, 0xB9)
 SUPERSAMPLE = 4  # draw large, downscale for clean anti-aliased edges
 
 DENSITIES = {
+    "ldpi": 36,
     "mdpi": 48,
     "hdpi": 72,
     "xhdpi": 96,
