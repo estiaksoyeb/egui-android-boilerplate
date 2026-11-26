@@ -2,8 +2,10 @@
 
 A working template for shipping a **pure-Rust [`egui`](https://github.com/emilk/egui) GUI as an Android app**.
 
-No Jetpack Compose, no XML layouts, no Java or Kotlin sources. The APK contains
-no DEX code at all — just resources and one native library.
+No Jetpack Compose, no XML layouts, and no app logic outside Rust. The UI,
+state, and persistence are all `libmain.so`; the only Java is a ~20-line
+`MainActivity` that forwards the soft-keyboard height (the one thing `winit`
+cannot see on Android). See [Soft keyboard](#soft-keyboard).
 
 Verified on a real ARM64 Android device.
 
@@ -24,8 +26,8 @@ flowchart TD
     I --> J["egui draws every pixel"]
 ```
 
-Android's `NativeActivity` loads `libmain.so` and calls the Rust `android_main`.
-No Java is involved at any point.
+`MainActivity` extends `NativeActivity`, so Android still loads `libmain.so`
+and calls the Rust `android_main`. Java only observes window insets.
 
 ---
 
@@ -61,7 +63,7 @@ Gradle.
 | `android_main` entry point | `rust/src/lib.rs` |
 | `android-native-activity` feature (winit glue) | `rust/Cargo.toml` |
 | `android.app.lib_name = "main"` | `app/src/main/AndroidManifest.xml` |
-| `android:hasCode="false"` (no Java/Kotlin) | same manifest |
+| `MainActivity` (keyboard inset only) | `app/src/main/java/.../MainActivity.java` |
 | Cross-compile script | `build-rust.sh` |
 | Linker/CC config, no manual exports | `rust/.cargo/config.toml` |
 | Cross-platform persistence | `rust/src/persist.rs` |
@@ -86,10 +88,15 @@ persisted state. Replace `rust/src/lib.rs` and you have your own app.
 4. **Persisted shape** — adjust `Saved` in `rust/src/persist.rs`.
 5. **Icon** — edit the palette/geometry in `tools/make_icon.py`, then
    `python3 tools/make_icon.py` to regenerate every density.
-6. `./build-rust.sh && ./gradlew assembleDebug`
+6. **Java package** — move `app/src/main/java/com/self/composestarter/MainActivity.java`
+   into your new package, update its `package` line and the manifest
+   `android:name`, and rename the Rust symbol
+   `Java_com_self_composestarter_MainActivity_nativeSetImeHeight` in
+   `rust/src/android.rs` to match.
+7. `./build-rust.sh && ./gradlew assembleDebug`
 
-The `namespace` only affects the generated `R` class and the manifest package;
-the `.so` and the `NativeActivity` wiring are unaffected.
+The Rust symbol name is derived from the Java package, so steps 1 and 6 must
+stay in sync.
 
 ---
 
@@ -99,6 +106,52 @@ the `.so` and the `NativeActivity` wiring are unaffected.
 |---|---|
 | [`docs/architecture.md`](docs/architecture.md) | The full boot path, build pipeline, persistence design, verified versions |
 | [`docs/egui-on-android.md`](docs/egui-on-android.md) | egui fundamentals plus the Android pitfalls that actually bit us |
+
+---
+
+## Soft keyboard
+
+`winit` 0.30 cannot help here: it exposes no Android window insets, and its
+`set_ime_cursor_area` is an empty stub. `android:windowSoftInputMode=
+"adjustResize"` is requested, but on many devices the native window keeps its
+full height when the keyboard opens, so a bottom-docked text field ends up
+underneath it.
+
+The fix is the only Java in the project — `MainActivity`:
+
+```java
+getWindow().getDecorView().setOnApplyWindowInsetsListener((v, insets) -> {
+    int ime = Build.VERSION.SDK_INT >= 30
+        ? insets.getInsets(WindowInsets.Type.ime()).bottom : 0;
+    nativeSetImeHeight(ime);   // rust/src/android.rs
+    return insets;
+});
+```
+
+Rust stores the height in an atomic. The input bar lives in its own
+`Panel::bottom`, outside the page scroll area, and reserves that many points
+below itself, so the field is never drawn under the keyboard.
+
+If you change the package name, rename the native symbol with it:
+`Java_<package_with_underscores>_MainActivity_nativeSetImeHeight`. Below API 30
+the height is unknown (the inset reader returns `0`).
+
+### Current behaviour (known rough edges)
+
+The mechanism above works — the field stays visible and typing is possible —
+but the interaction is not yet polished. Verified on device:
+
+- **Keyboard appears with a delay**, and dismissing it shows a brief black
+  frame before the UI repaints. egui only repaints on demand, so nothing
+  redraws during the system keyboard animation. A continuous repaint while
+  the inset is changing would fix the blank frame.
+- **Tapping the "Last action" label makes the keyboard flicker**
+  focused/unfocused/focused in a loop. Cause not yet confirmed; the label sits
+  in the same card as other widgets, so the likely culprit is touch handling
+  re-targeting focus, or repeated inset callbacks causing a relayout that
+  steals focus back.
+
+These are UI-polish issues, not failures of the inset mechanism.
 
 ---
 

@@ -121,6 +121,29 @@ mod imp {
         FILES_DIR.get().cloned()
     }
 
+    // ── soft-keyboard height ─────────────────────────────────────────
+    //
+    // `MainActivity` (app/src/main/java/...) observes the window insets and
+    // calls the native function below. This is the only piece of the app that
+    // is not Rust; `winit` cannot see insets and its `set_ime_cursor_area` is
+    // an empty stub on Android, so the height has to come from Java.
+
+    /// Height in physical pixels covered by the soft keyboard (`0` = hidden).
+    static IME_PX: AtomicI32 = AtomicI32::new(0);
+
+    /// Height in physical pixels currently covered by the soft keyboard.
+    pub fn ime_inset_px() -> i32 {
+        IME_PX.load(Ordering::Relaxed)
+    }
+
+    /// Called from Java on the UI thread with the current IME inset.
+    pub fn set_ime_height(px: i32) {
+        let px = px.max(0);
+        if IME_PX.swap(px, Ordering::Relaxed) != px {
+            log::info!("jni: ime inset = {px}px");
+        }
+    }
+
     /// `light_icons == true` → white icons (dark background),
     /// `false` → dark icons (light background).
     pub fn set_light_system_bars(light_icons: bool) {
@@ -155,4 +178,19 @@ mod imp {
 }
 
 #[cfg(target_os = "android")]
-pub use imp::{files_dir, init, set_light_system_bars};
+pub use imp::{files_dir, ime_inset_px, init, set_light_system_bars};
+
+/// Called by `MainActivity` whenever the window insets change.
+///
+/// Must live outside `imp` so the symbol is exported even though it is only
+/// used from Java, and it must be `extern "system"` with the JNI-mangled name
+/// `Java_<package>_<Class>_<method>`.
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_self_composestarter_MainActivity_nativeSetImeHeight(
+    _env: *mut jni::sys::JNIEnv,
+    _class: jni::sys::jclass,
+    px: jni::sys::jint,
+) {
+    imp::set_ime_height(px);
+}

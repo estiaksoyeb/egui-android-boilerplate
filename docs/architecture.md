@@ -30,8 +30,9 @@ Android boot
                                  └─ egui draws the whole UI
 ```
 
-That is why the manifest has `android:hasCode="false"` — the APK contains no
-DEX code at all, only resources and the `.so`.
+`MainActivity` is a thin subclass of `NativeActivity` whose only job is to
+forward the soft-keyboard inset to Rust (Java is the only way to observe
+`WindowInsets`). It contains no app logic: everything else is in the `.so`.
 
 ---
 
@@ -44,13 +45,14 @@ rust/                       the entire application
 ├── .cargo/config.toml      linker/CC for aarch64-linux-android
 └── src/
     ├── lib.rs              app state + all UI
-    ├── android.rs          JNI bridge (files dir, system bars)
+    ├── android.rs          JNI bridge (files dir, system bars, IME height)
     └── persist.rs          save/load via eframe's Storage API
 
 app/
-├── build.gradle.kts        packages the prebuilt .so; no Kotlin plugin
+├── build.gradle.kts        packages the prebuilt .so; Java only for MainActivity
 └── src/main/
-    ├── AndroidManifest.xml NativeActivity + lib_name=main
+    ├── AndroidManifest.xml MainActivity + lib_name=main
+    ├── java/.../MainActivity.java  forwards the IME inset to Rust
     ├── jniLibs/            libmain.so lands here (git-ignored, generated)
     └── res/                icons + theme
 

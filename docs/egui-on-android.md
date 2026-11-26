@@ -52,11 +52,30 @@ crate-type = ["cdylib"]
 because the manifest says `android.app.lib_name = "main"` and Android looks for
 `libmain.so`.
 
-### No Java or Kotlin at all
+### Almost no Java — but the keyboard needs it
 
-`android:hasCode="false"` means no DEX. Everything must live in the `.so`. If
-you need platform APIs, go through JNI (see `rust/src/android.rs`), not through
-a Java helper class.
+App logic all lives in the `.so`. There is exactly one Java class,
+`MainActivity`, and it only exists because the soft-keyboard inset cannot be
+obtained any other way: an `OnApplyWindowInsetsListener` is a Java interface,
+so it cannot be implemented from Rust without `define_class` gymnastics.
+`winit` gives nothing here — `set_ime_cursor_area` is an empty stub on Android
+and no insets are exposed. Prefer JNI for everything else (see
+`rust/src/android.rs`).
+
+### The keyboard needs a repaint, not just an inset
+
+Relaying the inset is only half of it. egui repaints on input or on request,
+so while the system animates the keyboard nothing redraws: the app shows stale
+(or black) frames until the animation ends. If the keyboard feels slow or
+flashes, that's the missing piece — request a repaint for as long as the inset
+is changing.
+
+### Don't rely on `adjustResize` alone
+
+Setting `windowSoftInputMode="adjustResize"` suggests the window shrinks with
+the keyboard. On the device this template was built on it does not: the
+surface keeps its full height and the keyboard simply covers the bottom. Any
+bottom-docked widget must reserve the inset itself.
 
 ### eframe has no storage path on Android
 

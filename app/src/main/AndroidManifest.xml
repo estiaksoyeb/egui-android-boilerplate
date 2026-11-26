@@ -1,19 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- NativeActivity loads libmain.so; there is no Java/Kotlin code at all. -->
+    <!-- NativeActivity loads libmain.so; MainActivity (Java) only forwards
+         the soft-keyboard inset to Rust. There is no other app code. -->
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
-        android:hasCode="false"
         android:theme="@style/Theme.AppTheme">
 
         <activity
-            android:name="android.app.NativeActivity"
+            android:name="com.self.composestarter.MainActivity"
             android:exported="true"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density|smallestScreenSize|uiMode"
-            android:theme="@style/Theme.AppTheme">
+            android:theme="@style/Theme.AppTheme"
+            android:windowSoftInputMode="adjustResize">
 
             <!-- The .so the system dlopen()s and whose android_main() it calls. -->
             <meta-data

@@ -113,6 +113,8 @@ struct Aurora {
     notifications: bool,
     weekly_goal: i32,
     last_action: String,
+    /// Draft text for the docked "add a task" bar.
+    quick_add: String,
 }
 
 impl Aurora {
@@ -170,6 +172,7 @@ impl Default for Aurora {
             notifications: true,
             weekly_goal: 5,
             last_action: "Welcome to Aurora".into(),
+            quick_add: String::new(),
         }
     }
 }
@@ -240,6 +243,55 @@ impl eframe::App for Aurora {
                     });
                 });
                 accent_rule(ui);
+            });
+
+        // ── docked input bar ──────────────────────────────────
+        // Lives in its own bottom panel, above the nav bar and outside the
+        // page scroll area, so the keyboard can never cover it. The keyboard
+        // height is reserved below the field (see `keyboard_inset_points`).
+        egui::Panel::bottom("input")
+            .show_separator_line(false)
+            .frame(
+                egui::Frame::NONE
+                    .fill(pal.bg)
+                    .inner_margin(egui::Margin::symmetric(12, 6)),
+            )
+            .show(ui, |ui| {
+                let row_w = ui.available_width();
+                let btn_w = 76.0;
+                let mut submit = false;
+                let mut add = false;
+                ui.horizontal(|ui| {
+                    // Capture the row width first: `available_width` shrinks
+                    // as widgets are added, which would misalign the button.
+                    let resp = ui.add_sized(
+                        egui::vec2(row_w - btn_w - 8.0, 46.0),
+                        egui::TextEdit::singleline(&mut self.quick_add)
+                            .id(egui::Id::unique("aurora_quick_add"))
+                            .hint_text("Add a task…")
+                            .margin(egui::Margin::symmetric(14, 12)),
+                    );
+                    submit = resp.lost_focus()
+                        && ui.ctx().input(|i| i.key_pressed(egui::Key::Enter));
+                    add = ui
+                        .add_sized(
+                            egui::vec2(btn_w, 46.0),
+                            egui::Button::new(RichText::new("Add").color(Color32::WHITE)),
+                        )
+                        .clicked();
+                });
+                if submit || add {
+                    let title = self.quick_add.trim().to_string();
+                    if !title.is_empty() {
+                        self.tasks.push((title.clone(), false));
+                        self.last_action = format!("Added \"{title}\"");
+                        self.quick_add.clear();
+                    }
+                }
+                let kb = keyboard_inset_points(ui.ctx());
+                if kb > 0.0 {
+                    ui.add_space(kb);
+                }
             });
 
         // ── bottom nav ────────────────────────────────────────
@@ -321,6 +373,31 @@ impl eframe::App for Aurora {
         }
         persist::save(storage, &self.snapshot());
         self.dirty = false;
+    }
+}
+
+/// How many points at the bottom of the window the soft keyboard covers.
+///
+/// Android reports the exact height from `WindowInsets.Type.ime()` through
+/// `MainActivity` (see `rust/src/android.rs`). `winit` cannot see insets at
+/// all, and `adjustResize` does not actually shrink the window on every
+/// device, so the height must be reserved explicitly.
+///
+/// `0` when the keyboard is hidden, and on every non-Android target.
+fn keyboard_inset_points(ctx: &egui::Context) -> f32 {
+    #[cfg(target_os = "android")]
+    {
+        let px = android::ime_inset_px() as f32;
+        if px <= 0.0 {
+            return 0.0;
+        }
+        // Reported in physical pixels; egui lays out in points.
+        px / ctx.pixels_per_point()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = ctx;
+        0.0
     }
 }
 
