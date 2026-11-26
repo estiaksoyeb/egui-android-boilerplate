@@ -1,0 +1,53 @@
+# ─────────────────────────────── Rust ───────────────────────────────
+# Cargo build output
+rust/target/
+
+# ─────────────────────────────── Android / Gradle ───────────────────────────────
+# Built artifacts
+*.apk
+*.aab
+*.aar
+*.ap_
+*.dex
+*.class
+
+# Gradle caches & build dirs
+.gradle/
+build/
+bin/
+gen/
+out/
+proguard/
+
+# Local machine config (SDK paths etc.)
+local.properties
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+.navigation/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# ─────────────────────────────── Signing (never commit) ───────────────────────────────
+keystore.properties
+*.jks
+*.keystore
+*.key
+
+# ─────────────────────────────── Generated native libs ───────────────────────────────
+# libmain.so is produced by ./build-rust.sh — never commit the binary.
+app/src/main/jniLibs/
+
+# ─────────────────────────────── OS / editor junk ───────────────────────────────
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.vscode/*
+!.vscode/extensions.json
+
+# ─────────────────────────────── Logs ───────────────────────────────
+*.log

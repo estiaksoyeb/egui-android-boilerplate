@@ -1,0 +1,12 @@
+# Cross-compilation settings for Android (aarch64).
+# Relies on the already-set $ANDROID_NDK_ROOT in the environment.
+# This replaces the need to export NDK paths / PATH on every build.
+
+[target.aarch64-linux-android]
+ar = "llvm-ar"
+linker = "aarch64-linux-android24-clang"
+
+[env]
+CC_aarch64_linux_android = "aarch64-linux-android24-clang"
+CXX_aarch64_linux_android = "aarch64-linux-android24-clang++"
+AR_aarch64_linux_android = "llvm-ar"

@@ -1,0 +1,25 @@
+[package]
+name = "aurora_android"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+# Android's NativeActivity loads `libmain.so` and calls its `android_main`.
+name = "main"
+crate-type = ["cdylib"]
+
+[dependencies]
+eframe = { version = "0.37", default-features = false, features = [
+  "default_fonts",
+  "glow",
+  "android-native-activity",
+  # Official eframe persistence (serde + RON), used via App::save + Storage.
+  "persistence",
+] }
+serde = { version = "1", features = ["derive"] }
+winit = { version = "0.30", default-features = false }
+android_logger = "0.15.1"
+log = "0.4.35"
+libc = "0.2"
+jni = "0.22"
