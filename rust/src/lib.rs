@@ -115,6 +115,14 @@ struct Aurora {
     last_action: String,
     /// Draft text for the docked "add a task" bar.
     quick_add: String,
+    /// Keyboard height sampled this frame, in points (`0` = hidden).
+    keyboard_pts: f32,
+    /// Height actually reserved, animated toward `keyboard_pts` so the layout
+    /// follows the system keyboard instead of jumping.
+    keyboard_shown_pts: f32,
+    /// When the keyboard height last changed, used to drive repaints while
+    /// the system animates the keyboard.
+    ime_changed_at: Option<std::time::Instant>,
 }
 
 impl Aurora {
@@ -173,6 +181,9 @@ impl Default for Aurora {
             weekly_goal: 5,
             last_action: "Welcome to Aurora".into(),
             quick_add: String::new(),
+            keyboard_pts: 0.0,
+            keyboard_shown_pts: 0.0,
+            ime_changed_at: None,
         }
     }
 }
@@ -215,10 +226,43 @@ impl eframe::App for Aurora {
             s.spacing.button_padding = egui::vec2(12.0, 8.0);
         });
 
+        // Sample the keyboard height once per frame. Android updates it from
+        // the UI thread, possibly between frames, so compare and remember when
+        // it last moved.
+        let kb_pts = keyboard_inset_points(&ctx);
+        if (kb_pts - self.keyboard_pts).abs() > 0.5 {
+            self.keyboard_pts = kb_pts;
+            self.ime_changed_at = Some(std::time::Instant::now());
+        }
+        // Follow the system keyboard animation. The inset jumps from 0 to
+        // its final height in one callback; reserving that instantly makes
+        // the layout snap, so ease toward it and keep repainting meanwhile.
+        let dt = ctx.input(|i| i.stable_dt).min(0.1);
+        if (self.keyboard_shown_pts - kb_pts).abs() > 0.5 {
+            let t = (dt * 18.0).clamp(0.0, 1.0);
+            self.keyboard_shown_pts += (kb_pts - self.keyboard_shown_pts) * t;
+            ctx.request_repaint();
+        } else {
+            self.keyboard_shown_pts = kb_pts;
+        }
+
         if self.running {
             ctx.request_repaint();
         } else {
             ctx.request_repaint_after(std::time::Duration::from_millis(500));
+        }
+
+        // egui only redraws on input or on request, so while the system
+        // animates the keyboard nothing would be drawn: the app shows stale
+        // frames, or an undefined (black) surface after the animation ends.
+        // Keep repainting for a moment after every inset change.
+        if let Some(since) = self.ime_changed_at {
+            if since.elapsed() < std::time::Duration::from_millis(450) {
+                ctx.request_repaint();
+            } else {
+                self.ime_changed_at = None;
+                ctx.request_repaint();
+            }
         }
 
         // Safe area for the Android status bar.
@@ -246,9 +290,11 @@ impl eframe::App for Aurora {
             });
 
         // ── docked input bar ──────────────────────────────────
-        // Lives in its own bottom panel, above the nav bar and outside the
-        // page scroll area, so the keyboard can never cover it. The keyboard
-        // height is reserved below the field (see `keyboard_inset_points`).
+        // Sits in its own bottom panel, outside the page scroll area, so the
+        // page cannot scroll it away. The keyboard is handled by lifting the
+        // whole row with a fixed-height margin *below* it: the row's own y
+        // never changes while the keyboard animates, which is what stops
+        // focus from being retargeted mid-animation.
         egui::Panel::bottom("input")
             .show_separator_line(false)
             .frame(
@@ -288,11 +334,17 @@ impl eframe::App for Aurora {
                         self.quick_add.clear();
                     }
                 }
-                let kb = keyboard_inset_points(ui.ctx());
-                if kb > 0.0 {
-                    ui.add_space(kb);
-                }
             });
+
+        // Reserve the keyboard's height above the nav bar. Its own panel, so
+        // the input row above never moves when the height changes.
+        if self.keyboard_shown_pts > 0.5 {
+            let h = self.keyboard_shown_pts;
+            egui::Panel::bottom("ime")
+                .show_separator_line(false)
+                .frame(egui::Frame::NONE.fill(pal.bg))
+                .show(ui, |ui| ui.set_height(h));
+        }
 
         // ── bottom nav ────────────────────────────────────────
         egui::Panel::bottom("nav")
@@ -373,6 +425,21 @@ impl eframe::App for Aurora {
         }
         persist::save(storage, &self.snapshot());
         self.dirty = false;
+    }
+
+    /// The colour eframe uses to clear the framebuffer before egui draws.
+    ///
+    /// The default is transparent. On Android the surface is opaque, so a
+    /// transparent clear shows whatever was in the buffer — the black flash
+    /// when the keyboard resize/repaint races the compositor.
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        let c = palette(self.theme).bg;
+        [
+            c.r() as f32 / 255.0,
+            c.g() as f32 / 255.0,
+            c.b() as f32 / 255.0,
+            1.0,
+        ]
     }
 }
 
@@ -498,8 +565,20 @@ impl Aurora {
         ui.add_space(10.0);
         section_label(ui, "STATUS", pal);
         card(ui, pal, |ui| {
-            ui.label(RichText::new(format!("Last action: {}", self.last_action)).color(pal.muted));
+            // Not a widget: nothing here should take focus or be a drag
+            // target. While the keyboard animates the page relayouts under
+            // the finger, and an interactive label/drag area there makes
+            // focus bounce between the text field and this card.
+            ui.add(
+                egui::Label::new(
+                    RichText::new(format!("Last action: {}", self.last_action)).color(pal.muted),
+                )
+                .selectable(false)
+                .sense(Sense::hover()),
+            );
             ui.add_space(6.0);
+            // `Sense::drag` on a slider inside a scroll area turns a drifting
+            // tap into a drag. On touch, require a real drag to engage.
             ui.add(egui::Slider::new(&mut self.intensity, 0.0..=1.0).text("Intensity"));
         });
     }

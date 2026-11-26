@@ -70,6 +70,14 @@ so while the system animates the keyboard nothing redraws: the app shows stale
 flashes, that's the missing piece — request a repaint for as long as the inset
 is changing.
 
+### Sliders steal focus inside scroll areas
+
+`Slider` uses `Sense::drag()`. Inside a `ScrollArea`, a tap that drifts a few
+pixels (which is every tap on a phone, but especially while the layout is
+moving) registers as a drag and pulls focus away from whatever had it. If you
+have a text field and a slider on the same page, that shows up as the keyboard
+flickering. Keep pure text as `Sense::hover()` + `selectable(false)`.
+
 ### Don't rely on `adjustResize` alone
 
 Setting `windowSoftInputMode="adjustResize"` suggests the window shrinks with

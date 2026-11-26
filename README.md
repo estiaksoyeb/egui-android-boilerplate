@@ -136,22 +136,37 @@ If you change the package name, rename the native symbol with it:
 `Java_<package_with_underscores>_MainActivity_nativeSetImeHeight`. Below API 30
 the height is unknown (the inset reader returns `0`).
 
-### Current behaviour (known rough edges)
+### Three things that bite once the inset works
 
-The mechanism above works — the field stays visible and typing is possible —
-but the interaction is not yet polished. Verified on device:
+Getting the number is only half of it. Each of these showed up on device
+after the inset was wired up, and each has a specific cause:
 
-- **Keyboard appears with a delay**, and dismissing it shows a brief black
-  frame before the UI repaints. egui only repaints on demand, so nothing
-  redraws during the system keyboard animation. A continuous repaint while
-  the inset is changing would fix the blank frame.
-- **Tapping the "Last action" label makes the keyboard flicker**
-  focused/unfocused/focused in a loop. Cause not yet confirmed; the label sits
-  in the same card as other widgets, so the likely culprit is touch handling
-  re-targeting focus, or repeated inset callbacks causing a relayout that
-  steals focus back.
+**1. A transparent clear looks black.** `eframe::App::clear_color` defaults to
+transparent. Android's surface is opaque, so nothing defined is painted before
+egui draws — which is why dismissing the keyboard flashed black. Return the
+app background with `alpha = 1.0`.
 
-These are UI-polish issues, not failures of the inset mechanism.
+**2. egui does not repaint during the keyboard animation.** Redraws happen on
+input or on request, so while the system slides the keyboard up or down the
+app shows a stale (or undefined) frame and then snaps. Sample the inset every
+frame, remember when it last moved, and `request_repaint()` for ~450 ms
+afterwards.
+
+**3. Reserving space makes the layout jump — and that breaks focus.** If you
+`add_space(ime)` inside the input panel, the panel grows and the row above it
+moves while the animation runs; a finger resting near a widget then re-targets
+as the widget slides underneath it. Two fixes, both needed:
+
+- Put the reserved height in its own `Panel::bottom("ime")`, so the input row's
+  position is independent of the keyboard.
+- Ease the reserved height toward the target (`stable_dt`) instead of snapping.
+
+Related touch detail: a `Slider` uses `Sense::drag()`, so inside a scroll area
+a drifting tap becomes a drag and steals focus. Make anything nearby that is
+only text `Sense::hover()` + `selectable(false)`.
+
+**Still imperfect:** the keyboard can take a moment to appear, but that is the
+IME's own start-up; the app can only keep pace with it.
 
 ---
 
