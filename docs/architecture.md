@@ -36,6 +36,77 @@ forward the soft-keyboard inset to Rust (Java is the only way to observe
 
 ---
 
+## What the JVM is actually doing
+
+"The app is just the `.so`" is true of the *logic*, not of the boot. Android
+is still a JVM platform, and three things run on the Java side before any
+Rust executes:
+
+1. **Zygote fork.** The launcher asks the system to start the app. Zygote
+   (a pre-warmed process with `libart.so`, the core library and
+   `ActivityThread` already loaded) forks a child. No app code runs yet.
+2. **`ActivityThread` main.** The child binds to the system and calls
+   `Instrumentation.newActivity()` → the constructor of
+   `com.self.composestarter.MainActivity`. Art instantiates it and runs the
+   `static { System.loadLibrary("main"); }` block.
+3. **`NativeActivity` machinery.** `onCreate` runs `MainActivity.onCreate`
+   (our single `setOnApplyWindowInsetsListener` call) plus
+   `NativeActivity`'s own bookkeeping: `android_app_create` →
+   `ANativeActivity_onCreate` → spawn the native thread. From here the JVM
+   only shows up when the framework delivers an event.
+
+So the amount of interpreted (JIT) bytecode is *bounded by the framework*,
+and this project keeps it as small as possible:
+
+| Launcher-side cost | This app |
+|---|---|
+| `Application` subclass | none |
+| third-party libraries (`androidx`, Compose, Kotlin) | none — 0 classes |
+| XML layout inflation | none — no `layout/` files |
+| our own classes | `MainActivity` + its lambda + generated `R` |
+| views created | one `DecorView` by the framework; egui draws into a `SurfaceView` |
+
+The APK's `classes*.dex` is ~116 KB total and is only *verified* (not
+AOT-compiled) at install, which is enough because almost none of it runs.
+Meanwhile `libmain.so` is 9.4 MB of already-compiled ARM64 machine code in
+one file — no class loading, no verifier, no JIT warm-up, and mapping it into
+the process is a single `mmap` of a page-cache-warm file.
+
+### Why the native code feels so much faster than the dex
+
+* **AOT vs JIT.** Rust is compiled to machine code ahead of time. Art
+  interprets or JIT-compiles each method the first time it is used, and a
+  cold start pays for that.
+* **No method call overhead.** A Java call crosses the interpreter/JIT
+  boundary, dispatches virtually, and boxes as it goes. Rust calls are direct
+  and monomorphised.
+* **No allocation tax.** Every `new` in Java bothers the GC. egui's hot path
+  reuses its meshes every frame, so a steady-state frame is usually
+  allocation-free.
+* **No reflection or class loading in the render loop.** Once the surface is
+  up, the UI path never touches the JVM at all — unless the keyboard inset
+  changes, which is the one deliberate JNI hop (see below).
+
+The boundary is crossed exactly once per event in the other direction: every
+touch, key and inset change is passed to `android_main`'s event loop through
+the `android-activity` glue. That is a few indirect calls, not a JVM
+execution.
+
+### Where the bytes go
+
+Measured on the debug APK after removing the Kotlin stdlib:
+
+```
+lib/arm64-v8a/libmain.so   9,877,456   (all the app + eframe + egui + winit)
+classes3.dex                 113,660   (framework shims Art ships anyway)
+classes2.dex                   2,524   (generated R)
+classes.dex                    2,580   (MainActivity + lambda)
+resources.arsc                 3,712
+the rest                      ~200 KB  (icons, manifest, rules)
+```
+
+---
+
 ## Repository layout
 
 ```
